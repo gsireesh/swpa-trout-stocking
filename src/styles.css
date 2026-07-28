@@ -384,13 +384,25 @@ body {
 
 /* --- list ----------------------------------------------------------------- */
 
+/* Scroll container for the windowed list. The <ol> inside is sized to the full
+   virtual height so the scrollbar reflects the whole dataset. */
 .rows {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+}
+
+.rows__inner {
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
+}
+
+.rows__slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
 }
 
 .row {
@@ -696,6 +708,12 @@ body {
   border: 1px solid var(--rule-strong);
   border-radius: 2px;
   box-shadow: 0 1px 4px rgb(22 35 42 / 0.18);
+}
+
+/* Reach tooltips are built as a plain multi-line string so the memoised
+   polylines can compare them cheaply; keep the newlines meaningful. */
+.leaflet-tooltip {
+  white-space: pre-line;
 }
 
 .leaflet-tooltip strong {

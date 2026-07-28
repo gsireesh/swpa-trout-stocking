@@ -4,6 +4,8 @@ A two-pane SPA over the Pennsylvania Fish & Boat Commission's adult trout
 stocking schedule: a sortable list of stocked stream reaches on the left, and a
 map of the actual stream geometry on the right.
 
+**Statewide: 1,022 stocked reaches, 2,084 stocking trips, all 67 counties.**
+
 - **Left pane** — one row per stocked reach, sortable by distance from your
   current location, by how recently it was stocked, or by what's stocking next.
   Filter by species, by free text, or to reaches with a stocking still to come.
@@ -97,21 +99,23 @@ git push                      # deploy
 
 ## Scope: the county whitelist
 
-`src/config.ts` holds `COUNTY_WHITELIST`. It currently covers Allegheny plus the
-surrounding counties:
+`src/config.ts` holds `COUNTY_WHITELIST`, which is **currently empty — statewide,
+all 67 counties**. `PA_COUNTIES` lists the canonical names to narrow it to.
 
-> Allegheny, Armstrong, Beaver, Butler, Washington, Westmoreland, Fayette,
-> Greene, Indiana, Lawrence, Somerset
-
-**An empty array means "include everything"** — all 67 counties, statewide. The
-whitelist is applied in two places:
+The whitelist is applied in two places:
 
 - the scraper, which only fetches what the whitelist covers, and
 - the app at load time, so you can narrow the view without re-scraping.
 
-Shrinking the list is free. Growing it needs a `npm run scrape` to pull the new
-counties. Emptying it entirely means a statewide scrape: ~1,030 reaches and
-roughly 700 schedule pages instead of the current 164 and 119.
+Shrinking the list is free; growing it needs `npm run scrape`.
+
+### PFBC's county field is not clean
+
+It ships `' Union'` with a leading space and `'CAMBRIA'` in caps. Both are mapped
+through `canonicalCounty()` during the ETL, because without it a whitelist
+containing "Union" would silently drop that section and the UI would print a
+leading space. Note the canonical list is used rather than blanket title-casing,
+which would turn `MCKEAN` into `Mckean`.
 
 ## Refreshing the data
 
@@ -122,9 +126,21 @@ npm run scrape -- --limit 5   # only the first 5 waters, for a smoke test
 ```
 
 Every page fetched is cached under `scripts/.cache/`, so re-running the ETL
-after a code change costs zero requests. The scraper goes sequentially with an
-800 ms delay and a descriptive User-Agent; a full cold run is ~119 requests over
-about two minutes.
+after a code change costs zero requests to anybody's server. The scraper is
+deliberately unhurried:
+
+| Source | Requests (statewide, cold) | Pacing |
+| --- | --- | --- |
+| PFBC schedule pages | 679 | sequential, 800 ms apart |
+| PFBC ArcGIS geometry | 1 | paginated |
+| USGS 3DEP elevation | ~3,000 points (deduped by coordinate) | sequential, 220 ms apart |
+
+Elevation samples **three** points per reach rather than five: stream elevation
+falls monotonically downstream, so the two limits plus the midpoint already
+bracket the range, and that is ~2,000 fewer lookups against a public service for
+negligible extra information. 3DEP returned a handful of 504s on a run this size;
+the retry and the batched 90 m DEM fallback covered them (3,061 from 3DEP, 5 from
+the fallback).
 
 Run this when PFBC publishes a new year (then bump `STOCKING_YEAR` in
 `src/config.ts`), or mid-season if you want to pick up reschedules.
@@ -187,10 +203,31 @@ threshold at roughly 1,000–1,200 ft. Reaches within about 30 miles of Pittsbur
 are nearly all below 1,000 ft, which is why the **Highest** sort exists.
 
 Those figures are *regional averages from historical monitoring*, and the UI says
-so wherever they appear. They are not a prediction for any individual creek, and
-they are withheld for rivers, which cool less than half as fast with altitude.
-Derivation: [`docs/water-temperature-model.md`](docs/water-temperature-model.md)
-§11, reproducible with `npm run analyze:elevation`.
+so wherever they appear. They are not a prediction for any individual creek. The
+reading is withheld in two cases:
+
+- **Rivers**, which cool less than half as fast with altitude as small creeks.
+- **Counties outside south-western PA**, because that is where the monitoring
+  sites behind the bands are. The mechanism generalises — headwaters are cold
+  everywhere — but the numbers do not: at the same altitude the Northern Tier and
+  the Poconos run colder, so quoting "70 °F below 1,000 ft" for an Erie County
+  creek would be inventing precision. Those reaches still show their elevation.
+
+`BAND_REGION_COUNTIES` in `src/lib/elevation.ts` is that region. Recomputing the
+bands statewide is possible but costs thousands more DEM lookups against a public
+service, so it is a deliberate choice rather than a default. Derivation:
+[`docs/water-temperature-model.md`](docs/water-temperature-model.md) §11,
+reproducible with `npm run analyze:elevation`.
+
+## Geometry is simplified before shipping
+
+The whole dataset downloads on first paint and stream vertices dominate it.
+PFBC's digitising leaves about a third of its vertices within ~0.7 m of the line
+through their neighbours, so a **3 m Ramer–Douglas–Peucker tolerance** is
+shape-preserving compaction rather than a quality trade — under one screen pixel
+at any zoom the app uses. Larger tolerances get diminishing returns (10 m buys
+only another 6%). The ETL reports the vertex count and the worst deviation on
+every run.
 
 ## Water temperature (calibrated, not yet in the UI)
 
@@ -276,6 +313,36 @@ most of the summer.
   assigned Allegheny River samples to small tributaries. Proper NHD network
   tracing would fix this and probably move reaches from the 7.3 °F tier to the
   2.9 °F one — the single highest-value improvement available.
+
+## Rendering a thousand reaches
+
+Going statewide was a 6x increase and made every interaction stall for about a
+second. Four changes, each measured rather than guessed at — the first two guesses
+were both wrong:
+
+| Interaction | Before | After |
+| --- | --- | --- |
+| Change sort | 1,049 ms | **~60 ms** |
+| Type in search | 86 ms | 63 ms |
+| Select a reach | 700 ms | 174 ms |
+| Clear a species filter | 1,099 ms | 585 ms |
+| Hover a row | 5 ms | 11 ms |
+
+- **The list is windowed** (`@tanstack/react-virtual`), so ~10 rows exist in the
+  DOM instead of 1,022. Heights are measured, since an expanded row is far taller.
+- **The map is memoised and fed a deliberately *unsorted* array.** A map draws a
+  set, not a sequence, so sorting the list should not touch it at all. This was
+  the single biggest win, and only became findable by feeding the map an empty
+  array to isolate it — hiding panes with `display:none` was misleading because it
+  measures layout but not reconciliation.
+- **Per-reach bounds are cached in a `WeakMap`.** They were being recomputed from
+  122,000 vertices on every filter change.
+- **Canvas instead of SVG** (`preferCanvas`), which removes ~2,000 DOM nodes.
+  Worth noting this alone changed almost nothing — the cost was React, not the
+  DOM, which is why it is listed last.
+
+Clearing a filter still costs ~585 ms because ~1,000 Leaflet layers genuinely have
+to be created. Viewport-culling the polylines would fix it if it ever matters.
 
 ## Layout
 

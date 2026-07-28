@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { PA_COUNTIES } from '../config.ts';
 import {
+  BAND_REGION_COUNTIES,
   ELEVATION_BANDS,
   bandFor,
+  bandsApplyTo,
   formatElevation,
   formatFeet,
   outlookFor,
@@ -81,4 +84,33 @@ test('a reach with real relief shows a range, a flat one shows a single figure',
   assert.equal(formatElevation({ low: 900, high: 1400, mid: 1150 }), '900–1,400 ft');
   assert.equal(formatElevation({ low: 980, high: 1010, mid: 995 }), '995 ft');
   assert.equal(formatElevation(null), '—');
+});
+
+// --- where the bands legitimately apply ------------------------------------
+
+test('bands apply in the south-western counties they were fitted on', () => {
+  for (const c of ['Allegheny', 'Somerset', 'Westmoreland']) {
+    assert.ok(bandsApplyTo(c), `${c} should be in the fitted region`);
+  }
+});
+
+test('bands are withheld elsewhere in the state', () => {
+  // Same altitude runs colder in the Northern Tier and the Poconos, so quoting
+  // the SW PA numbers there would be inventing precision.
+  for (const c of ['Erie', 'Potter', 'Monroe', 'Philadelphia', 'Tioga']) {
+    assert.ok(!bandsApplyTo(c), `${c} should be outside the fitted region`);
+  }
+  assert.ok(!bandsApplyTo(null));
+  assert.ok(!bandsApplyTo(''));
+});
+
+test('bandsApplyTo tolerates the dirty county values PFBC ships', () => {
+  assert.ok(bandsApplyTo(' Somerset'));
+  assert.ok(bandsApplyTo('ALLEGHENY'));
+});
+
+test('every band-region county is a real PA county', () => {
+  for (const c of BAND_REGION_COUNTIES) {
+    assert.ok(PA_COUNTIES.includes(c), `${c} is not a canonical PA county`);
+  }
 });

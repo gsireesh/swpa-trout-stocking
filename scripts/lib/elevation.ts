@@ -109,11 +109,11 @@ export async function getElevationsFt(
         // Leave uncached so the DEM fallback below picks it up.
       }
       done++;
-      if (done % 100 === 0) {
+      if (done % 200 === 0) {
         console.log(`    ${done}/${needed.length}`);
         await saveCache(cache);
       }
-      await sleep(120);
+      await sleep(220);
     }
   }
 

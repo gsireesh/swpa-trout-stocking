@@ -11,6 +11,11 @@ course corrections that are easier to understand in order than in isolation.
 - **Status:** calibrated and committed, **not wired into the UI**. The accuracy
   varies enough by reach that wiring it in is a product decision, not a
   mechanical one.
+- **Region:** everything below was measured on the 11 south-western counties
+  (Allegheny and its neighbours). The app itself now carries all 67 counties, so
+  these figures — including the elevation bands in §10 — describe only part of the
+  shipped dataset. The app enforces that: `bandsApplyTo()` withholds the
+  temperature reading outside this region.
 
 ---
 

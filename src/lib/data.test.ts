@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { COUNTY_WHITELIST, isCountyAllowed } from '../config.ts';
+import {
+  COUNTY_WHITELIST,
+  PA_COUNTIES,
+  canonicalCounty,
+  isCountyAllowed,
+  scopeLabel,
+} from '../config.ts';
 import type { LatLng, Section, StockingEvent } from '../types.ts';
 import {
   applyFilters,
@@ -214,11 +220,57 @@ test('snaps the season domain out to whole months', () => {
 
 // --- county whitelist ------------------------------------------------------
 
-test('the configured whitelist covers Allegheny and its neighbours', () => {
-  assert.ok(isCountyAllowed('Allegheny'));
-  assert.ok(isCountyAllowed('westmoreland'), 'matching is case-insensitive');
-  assert.ok(!isCountyAllowed('Philadelphia'));
-  assert.ok(!isCountyAllowed(null));
+test('there are 67 canonical PA counties, uniquely spelled', () => {
+  assert.equal(PA_COUNTIES.length, 67);
+  assert.equal(new Set(PA_COUNTIES.map((c) => c.toLowerCase())).size, 67);
+});
+
+// PFBC's County field really does contain both of these.
+test('canonicalCounty cleans the values PFBC actually ships', () => {
+  assert.equal(canonicalCounty(' Union'), 'Union', 'leading whitespace');
+  assert.equal(canonicalCounty('CAMBRIA'), 'Cambria', 'all caps');
+  assert.equal(canonicalCounty('Allegheny'), 'Allegheny');
+});
+
+test('canonicalCounty preserves McKean rather than title-casing it wrongly', () => {
+  // A blanket title-case would produce "Mckean"; the canonical list avoids that.
+  assert.equal(canonicalCounty('MCKEAN'), 'McKean');
+  assert.equal(canonicalCounty('mckean'), 'McKean');
+});
+
+test('canonicalCounty keeps unknown values visible instead of nulling them', () => {
+  assert.equal(canonicalCounty('  Nowhere  '), 'Nowhere');
+  assert.equal(canonicalCounty(''), null);
+  assert.equal(canonicalCounty('   '), null);
+  assert.equal(canonicalCounty(null), null);
+});
+
+test('whitelist matching survives the dirty county values', () => {
+  const saved = [...COUNTY_WHITELIST];
+  COUNTY_WHITELIST.length = 0;
+  COUNTY_WHITELIST.push('Union', 'Cambria');
+  try {
+    // Before canonicalisation, ' Union' silently failed to match and the
+    // section vanished from a Union-county view.
+    assert.ok(isCountyAllowed(' Union'), 'leading whitespace must still match');
+    assert.ok(isCountyAllowed('CAMBRIA'), 'caps must still match');
+    assert.ok(!isCountyAllowed('Allegheny'));
+  } finally {
+    COUNTY_WHITELIST.length = 0;
+    COUNTY_WHITELIST.push(...saved);
+  }
+});
+
+test('a whitelist entry with stray whitespace still matches', () => {
+  const saved = [...COUNTY_WHITELIST];
+  COUNTY_WHITELIST.length = 0;
+  COUNTY_WHITELIST.push('  Allegheny ');
+  try {
+    assert.ok(isCountyAllowed('Allegheny'));
+  } finally {
+    COUNTY_WHITELIST.length = 0;
+    COUNTY_WHITELIST.push(...saved);
+  }
 });
 
 test('an empty whitelist includes everything', () => {
@@ -268,4 +320,20 @@ test('distance falls back to the midpoint when a reach has no geometry', () => {
   const s = section('1-1', { paths: [], midpoint: [40.5, -79.9] });
   const from: LatLng = [40.4406, -79.9959];
   assert.ok(Math.abs(distanceToSectionMiles(from, s) - haversineMiles(from, s.midpoint)) < 0.001);
+});
+
+test('the scope label follows the whitelist rather than being hard-coded', () => {
+  const saved = [...COUNTY_WHITELIST];
+  const set = (...cs: string[]) => { COUNTY_WHITELIST.length = 0; COUNTY_WHITELIST.push(...cs); };
+  try {
+    set();
+    assert.equal(scopeLabel(), 'Pennsylvania');
+    set('Allegheny');
+    assert.equal(scopeLabel(), 'Allegheny County');
+    set('Allegheny', 'Butler', 'Beaver');
+    assert.equal(scopeLabel(), '3 Pennsylvania counties');
+  } finally {
+    COUNTY_WHITELIST.length = 0;
+    COUNTY_WHITELIST.push(...saved);
+  }
 });

@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 import type { Section } from '../types.ts';
 import { formatDate } from '../lib/data.ts';
 import { groupByMeetingPlace, mapsSearchUrl } from '../lib/maps.ts';
@@ -24,7 +26,7 @@ function toISO(d: Date): string {
  * These are free-text landmarks with no coordinates, so they cannot be pinned —
  * see `mapsSearchUrl` for why.
  */
-export default function MeetingPoints({ section, today }: Props) {
+function MeetingPoints({ section, today }: Props) {
   if (!section) return null;
   const groups = groupByMeetingPlace(section.events);
   if (groups.length === 0) return null;
@@ -82,3 +84,5 @@ export default function MeetingPoints({ section, today }: Props) {
     </aside>
   );
 }
+
+export default memo(MeetingPoints);

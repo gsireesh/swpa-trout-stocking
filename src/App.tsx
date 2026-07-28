@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { COUNTY_WHITELIST } from './config.ts';
+import { COUNTY_WHITELIST, scopeLabel } from './config.ts';
 import { ALL_SPECIES, SPECIES_LABEL, type Dataset, type Species } from './types.ts';
 import {
   applyFilters,
@@ -16,7 +16,7 @@ import {
 } from './lib/data.ts';
 import { useGeolocation } from './lib/useGeolocation.ts';
 import SeasonAxis from './components/SeasonAxis.tsx';
-import SectionRow from './components/SectionRow.tsx';
+import SectionList from './components/SectionList.tsx';
 import MeetingPoints from './components/MeetingPoints.tsx';
 import StockingMap from './components/StockingMap.tsx';
 
@@ -46,10 +46,14 @@ export default function App() {
     [dataset, geo.origin, today],
   );
 
-  const visible = useMemo(
-    () => sortViews(applyFilters(views, filters), sortMode),
-    [views, filters, sortMode],
-  );
+  /**
+   * Filtered but unsorted. The map draws a set, not a sequence, so handing it a
+   * sort-independent array means changing the sort does not touch it at all —
+   * worth ~250 ms per sort with a thousand reaches on screen.
+   */
+  const matching = useMemo(() => applyFilters(views, filters), [views, filters]);
+
+  const visible = useMemo(() => sortViews(matching, sortMode), [matching, sortMode]);
 
   /** Shared time domain for every season strip, so the strips are comparable. */
   const domain = useMemo<[string, string]>(
@@ -60,6 +64,13 @@ export default function App() {
       ),
     [views, dataset],
   );
+
+  // Stable identities, so the memoised rows don't invalidate on every render.
+  const handleSelect = useCallback(
+    (id: string) => setSelectedId((current) => (current === id ? null : id)),
+    [],
+  );
+  const handleHover = useCallback((id: string | null) => setHoveredId(id), []);
 
   const toggleSpecies = (s: Species) =>
     setFilters((f) => ({
@@ -77,7 +88,7 @@ export default function App() {
         <header className="masthead">
           <h1 className="masthead__title">
             Trout Stocking
-            <span className="masthead__region">Southwestern Pennsylvania</span>
+            <span className="masthead__region">{scopeLabel()}</span>
           </h1>
           <p className="masthead__meta">
             {dataset ? (
@@ -164,30 +175,27 @@ export default function App() {
             <br />
             <code>npm run scrape</code> writes the dataset this page reads.
           </p>
-        ) : visible.length === 0 && dataset ? (
+        ) : !dataset ? (
+          // Explicitly gated on the dataset: the list needs the stocking year, and
+          // reading it off a null dataset used to be masked by an empty `.map()`.
+          <p className="empty">Loading the stocking schedule…</p>
+        ) : visible.length === 0 ? (
           <p className="empty">
             Nothing matches those filters. Clear the search or turn a species back on.
           </p>
         ) : (
           <>
             <SeasonAxis domain={domain} today={today} />
-            <ol className="rows">
-            {visible.map((view) => (
-              <SectionRow
-                key={view.section.id}
-                view={view}
-                domain={domain}
-                today={today}
-                year={dataset!.stockingYear}
-                origin={geo.origin}
-                selected={view.section.id === selectedId}
-                onSelect={() =>
-                  setSelectedId((id) => (id === view.section.id ? null : view.section.id))
-                }
-                onHover={setHoveredId}
-              />
-            ))}
-            </ol>
+            <SectionList
+              views={visible}
+              domain={domain}
+              today={today}
+              year={dataset.stockingYear}
+              origin={geo.origin}
+              selectedId={selectedId}
+              onSelect={handleSelect}
+              onHover={handleHover}
+            />
           </>
         )}
 
@@ -205,7 +213,7 @@ export default function App() {
 
       <section className="pane pane--map">
         <StockingMap
-          views={visible}
+          views={matching}
           origin={geo.origin}
           originIsFallback={geo.isFallback}
           selectedId={selectedId}

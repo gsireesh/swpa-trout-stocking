@@ -22,8 +22,9 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { COUNTY_WHITELIST, STOCKING_YEAR } from '../src/config.ts';
+import { COUNTY_WHITELIST, STOCKING_YEAR, canonicalCounty } from '../src/config.ts';
 import { getElevationsFt, samplePoints } from './lib/elevation.ts';
+import { maxDeviationM, simplifyPaths } from './lib/simplify.ts';
 import type { Dataset, LatLng, Path, Section, StockingEvent, Species } from '../src/types.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -40,8 +41,25 @@ const USER_AGENT =
   'pfbc-stocking-map/0.1 (personal, non-commercial trout stocking map; one pass, results cached locally)';
 const DELAY_MS = 800;
 
-/** Points sampled along each reach for the elevation range. */
-const ELEVATION_SAMPLES = 5;
+/**
+ * Points sampled along each reach for the elevation range.
+ *
+ * Three, not five: stream elevation falls monotonically downstream, so the two
+ * limits plus the midpoint already bracket the range. Statewide that is ~2,000
+ * fewer lookups against a public USGS service for negligible extra information.
+ */
+const ELEVATION_SAMPLES = 3;
+
+/**
+ * Polyline simplification tolerance, metres.
+ *
+ * The entire dataset loads on first paint and stream vertices dominate it. PFBC's
+ * digitising leaves a third of its vertices within ~0.7 m of the line through
+ * their neighbours, so 3 m is shape-preserving compaction, not a quality trade —
+ * it is under one screen pixel at any zoom the app uses. Larger tolerances get
+ * diminishing returns (10 m buys only another 6%).
+ */
+const SIMPLIFY_TOLERANCE_M = 3;
 
 const args = process.argv.slice(2);
 const REFRESH = args.includes('--refresh');
@@ -507,7 +525,7 @@ async function main() {
       waterId: num(a.RFP_WaterID)!,
       water: str(a.WtrName)!,
       secNum: num(a.SecNum)!,
-      county: str(a.County),
+      county: canonicalCounty(str(a.County)),
       upper: limit(a.SecUpper_1, a.UL_Lat_GIS, a.UL_Long_GI),
       lower: limit(a.SecLower_1, a.LL_Lat_GIS, a.LL_Long_GI),
       lengthMiles: num(a.Length_MI_),
@@ -549,7 +567,8 @@ async function main() {
     for (const ps of parsed) {
       const section = sections.get(`${waterId}-${ps.secNum}`);
       if (!section) {
-        // Section is outside the whitelist, or in a year we're not tracking.
+        // Either outside the county whitelist, or a section the schedule page
+        // lists that the year's geometry layer has no polyline for.
         orphaned += ps.events.length;
         continue;
       }
@@ -577,7 +596,9 @@ async function main() {
   }
 
   console.log(`  ${matched} stocking events matched to sections`);
-  if (orphaned) console.log(`  ${orphaned} events skipped (section outside whitelist)`);
+  if (orphaned) {
+    console.log(`  ${orphaned} events skipped (no matching reach in the geometry layer)`);
+  }
 
   // Elevation is the strongest free predictor of how cold a small stream runs
   // (~7 F per 1000 ft), so it is worth a DEM lookup per reach. Sampled at
@@ -616,7 +637,25 @@ async function main() {
   console.log(`  ${withElevation}/${keep.length} reaches have an elevation`);
   console.log(`  point sources: ${[...sourceCounts].map(([k, v]) => `${k}=${v}`).join(', ')}`);
 
-  console.log('\n[4/4] Writing dataset…');
+  console.log('\n[4/4] Simplifying geometry and writing dataset…');
+  let verticesBefore = 0;
+  let verticesAfter = 0;
+  let worstDeviation = 0;
+  for (const section of keep) {
+    const before = section.paths;
+    verticesBefore += before.reduce((n, p) => n + p.length, 0);
+    const after = simplifyPaths(before, SIMPLIFY_TOLERANCE_M);
+    for (const [i, path] of after.entries()) {
+      if (before[i]) worstDeviation = Math.max(worstDeviation, maxDeviationM(before[i], path));
+    }
+    section.paths = after;
+    verticesAfter += after.reduce((n, p) => n + p.length, 0);
+  }
+  console.log(
+    `  ${verticesBefore} -> ${verticesAfter} vertices ` +
+      `(-${(100 * (1 - verticesAfter / verticesBefore)).toFixed(0)}%), ` +
+      `worst deviation ${worstDeviation.toFixed(1)} m`,
+  );
   const all = keep;
   for (const s of all) s.events.sort((a, b) => a.date.localeCompare(b.date));
   all.sort((a, b) => a.water.localeCompare(b.water) || a.secNum - b.secNum);

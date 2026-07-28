@@ -1,3 +1,5 @@
+import { memo } from 'react';
+
 import { SPECIES_LABEL, type LatLng, type Species, type StockingEvent } from '../types.ts';
 import {
   formatDate,
@@ -9,6 +11,7 @@ import {
 import {
   OUTLOOK_LABEL,
   bandFor,
+  bandsApplyTo,
   formatElevation,
   formatFeet,
   isBigWater,
@@ -25,7 +28,8 @@ interface Props {
   /** Used to lead with whichever access point is closer to the angler. */
   origin: LatLng | null;
   selected: boolean;
-  onSelect: () => void;
+  /** Takes the id so the parent can pass one stable callback for every row. */
+  onSelect: (id: string) => void;
   onHover: (id: string | null) => void;
 }
 
@@ -40,7 +44,7 @@ function eventDateLabel(e: StockingEvent): string {
   return e.precision === 'week' ? `Week of ${formatDate(e.date)}` : formatDate(e.date);
 }
 
-export default function SectionRow({
+function SectionRow({
   view,
   domain,
   today,
@@ -52,9 +56,13 @@ export default function SectionRow({
 }: Props) {
   const { section, distanceMiles, lastStocked, nextStocked, daysSinceLast, daysUntilNext } = view;
   const species = speciesOn(section.events);
-  // The elevation bands are fitted on small creeks; rivers cool less than half
-  // as fast with altitude, so the reading is withheld for big water.
-  const band = isBigWater(section.water) ? null : bandFor(section.elevationFt?.mid);
+  // The temperature reading is withheld for big water (rivers cool less than
+  // half as fast with altitude) and outside south-western PA (where the bands
+  // were fitted). The elevation itself is shown everywhere.
+  const band =
+    isBigWater(section.water) || !bandsApplyTo(section.county)
+      ? null
+      : bandFor(section.elevationFt?.mid);
   const outlook = outlookFor(band);
   // Only computed for the expanded row, so this stays off the list render path.
   const access = selected ? accessPointsFor(section, origin) : [];
@@ -68,7 +76,7 @@ export default function SectionRow({
       <button
         type="button"
         className="row__button"
-        onClick={onSelect}
+        onClick={() => onSelect(section.id)}
         aria-expanded={selected}
       >
         <span className="row__head">
@@ -248,6 +256,16 @@ export default function SectionRow({
     </li>
   );
 }
+
+/**
+ * Memoised because the list is ~1,000 rows statewide.
+ *
+ * Re-sorting changes the array order but not any row's props, so without this
+ * every sort re-rendered all 1,000 rows and stalled for about a second. The
+ * `view` objects are stable across sorts (built once per dataset/origin), so a
+ * shallow prop comparison is enough.
+ */
+export default memo(SectionRow);
 
 function todayISO(today: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');

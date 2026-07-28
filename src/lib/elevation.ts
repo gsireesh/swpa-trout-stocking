@@ -39,6 +39,33 @@ export const ELEVATION_BANDS: ElevationBand[] = [
   { minFt: 2000, maxFt: Infinity, label: 'Plateau / ridge', summerMeanF: 58.3, nSites: 9 },
 ];
 
+/**
+ * Counties the bands were actually fitted on.
+ *
+ * The monitoring sites behind `ELEVATION_BANDS` are all in south-western PA.
+ * The *mechanism* generalises — headwaters are cold everywhere — but the numbers
+ * do not: at the same altitude the Northern Tier and the Poconos run colder, so
+ * quoting "70 °F below 1,000 ft" for an Erie County creek would be inventing
+ * precision. Outside this region the app shows the elevation and withholds the
+ * temperature reading.
+ *
+ * Recomputing statewide is possible (`npm run analyze:elevation` with the
+ * whitelist empty) but costs thousands more DEM lookups against a public
+ * service, so it is a deliberate decision rather than a default.
+ */
+export const BAND_REGION_COUNTIES: string[] = [
+  'Allegheny', 'Armstrong', 'Beaver', 'Butler', 'Fayette', 'Greene',
+  'Indiana', 'Lawrence', 'Somerset', 'Washington', 'Westmoreland',
+];
+
+const BAND_REGION = new Set(BAND_REGION_COUNTIES.map((c) => c.toLowerCase()));
+
+/** Whether the fitted temperature bands legitimately describe this county. */
+export function bandsApplyTo(county: string | null | undefined): boolean {
+  if (!county) return false;
+  return BAND_REGION.has(county.trim().toLowerCase());
+}
+
 export function bandFor(elevationFt: number | null | undefined): ElevationBand | null {
   if (elevationFt === null || elevationFt === undefined || !Number.isFinite(elevationFt)) {
     return null;
