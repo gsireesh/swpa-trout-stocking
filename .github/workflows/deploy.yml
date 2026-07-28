@@ -1,0 +1,74 @@
+name: Deploy to GitHub Pages
+
+# The committed dataset is the whole backing store, so a push is a deploy.
+# Nothing here talks to PFBC — `npm run scrape` is run by hand and its output
+# (public/data/*.json) is committed.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Let a newer push supersede an in-flight deploy, but never cancel one midway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck and test
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build
+        # GitHub Pages serves a project repo at /<repo-name>/, so the bundle has
+        # to be built with that prefix or every asset 404s.
+        env:
+          BASE_PATH: /${{ github.event.repository.name }}/
+        run: npm run build
+
+      - name: Verify the dataset made it into the build
+        # A deploy that silently ships without data would look like a blank app,
+        # so fail loudly here instead.
+        run: |
+          test -s dist/data/stockings.json || { echo "::error::dist/data/stockings.json missing or empty"; exit 1; }
+          node -e "
+            const d = require('./dist/data/stockings.json');
+            if (!Array.isArray(d.sections) || d.sections.length === 0) {
+              console.error('::error::stockings.json has no sections');
+              process.exit(1);
+            }
+            console.log(\`dataset ok: \${d.sections.length} reaches, year \${d.stockingYear}\`);
+          "
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

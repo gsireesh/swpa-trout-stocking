@@ -1,0 +1,963 @@
+/*
+ * Visual direction: a hatchery field ledger. The data is state-agency
+ * paperwork — section limits described by bridge crossings, species abbreviated
+ * to Brk/Brn/Rbow/Gld — so the list pane is set as a dense tabular document in
+ * IBM Plex (Condensed for water names, Mono for anything measured), on a cold
+ * grey-green paper. The map is the window cut into that document.
+ *
+ * Species chips take their colours from the fish: brook trout's orange belly,
+ * the olive-gold of a brown, the magenta stripe of a rainbow, golden yellow.
+ */
+
+:root {
+  --paper: #f0f2ee;
+  --paper-raised: #f8f9f6;
+  --paper-sunk: #e4e8e2;
+  --ink: #16232a;
+  --ink-mid: #4a5c64;
+  --ink-soft: #78878e;
+  --rule: #ccd4cd;
+  --rule-strong: #aab5ac;
+
+  --water: #1f6e7b;
+  --water-deep: #0e3b44;
+  --today: #c0431f;
+
+  --brook: #b34a26;
+  --brown: #7a6620;
+  --rainbow: #a53d61;
+  --golden: #a87c10;
+
+  --font-display: 'IBM Plex Sans Condensed', 'Helvetica Neue', sans-serif;
+  --font-body: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --pane-width: 27rem;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* --- shell ---------------------------------------------------------------- */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--pane-width) 1fr;
+  height: 100%;
+}
+
+.pane--list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--rule-strong);
+  background: var(--paper);
+}
+
+.pane--map {
+  position: relative; /* anchors the meeting-points overlay */
+  min-width: 0;
+}
+
+.map {
+  height: 100%;
+  width: 100%;
+  background: var(--paper-sunk);
+}
+
+/* --- masthead ------------------------------------------------------------- */
+
+.masthead {
+  padding: 1.1rem 1.1rem 0.85rem;
+  border-bottom: 1px solid var(--rule);
+}
+
+.masthead__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 1.65rem;
+  line-height: 1;
+  letter-spacing: -0.015em;
+  text-transform: uppercase;
+}
+
+.masthead__region {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--water);
+}
+
+.masthead__meta {
+  margin: 0.6rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-soft);
+}
+
+.masthead__meta b {
+  color: var(--ink-mid);
+}
+
+/* --- controls ------------------------------------------------------------- */
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.8rem 1.1rem;
+  border-bottom: 1px solid var(--rule-strong);
+  background: var(--paper-raised);
+}
+
+.search input {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+}
+
+.search input::placeholder {
+  color: var(--ink-soft);
+}
+
+.search input:focus-visible,
+.sort:focus-visible,
+.chip--toggle:focus-visible,
+.row__button:focus-visible,
+.notice__action:focus-visible,
+.switch input:focus-visible {
+  outline: 2px solid var(--water);
+  outline-offset: 1px;
+}
+
+.sorts {
+  display: flex;
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.sort {
+  flex: 1;
+  padding: 0.4rem 0.3rem;
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ink-mid);
+  background: var(--paper);
+  border: 0;
+  border-left: 1px solid var(--rule);
+  cursor: pointer;
+}
+
+.sort:first-child {
+  border-left: 0;
+}
+
+.sort:hover {
+  background: var(--paper-sunk);
+}
+
+.sort--on {
+  color: var(--paper-raised);
+  background: var(--water-deep);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--ink-mid);
+  cursor: pointer;
+}
+
+.switch input {
+  accent-color: var(--water);
+}
+
+.notice {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--ink-mid);
+}
+
+.notice__action {
+  margin-left: 0.4rem;
+  padding: 0;
+  font: inherit;
+  color: var(--water);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+/* --- species chips -------------------------------------------------------- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.chip {
+  padding: 0.1rem 0.34rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.chip--brook {
+  color: var(--brook);
+}
+.chip--brown {
+  color: var(--brown);
+}
+.chip--rainbow {
+  color: var(--rainbow);
+}
+.chip--golden {
+  color: var(--golden);
+}
+
+.chip--toggle {
+  background: none;
+  cursor: pointer;
+  opacity: 0.5;
+}
+
+.chip--toggle:hover {
+  opacity: 0.8;
+}
+
+.chip--on {
+  opacity: 1;
+  color: var(--paper-raised);
+}
+
+.chip--brook.chip--on {
+  background: var(--brook);
+  border-color: var(--brook);
+}
+.chip--brown.chip--on {
+  background: var(--brown);
+  border-color: var(--brown);
+}
+.chip--rainbow.chip--on {
+  background: var(--rainbow);
+  border-color: var(--rainbow);
+}
+.chip--golden.chip--on {
+  background: var(--golden);
+  border-color: var(--golden);
+}
+
+/* --- shared season axis --------------------------------------------------- */
+
+/* Padded to match .row__button so month positions line up with the strips. */
+.axis {
+  padding: 0.5rem 1.1rem 0.4rem;
+  border-bottom: 1px solid var(--rule-strong);
+  background: var(--paper);
+}
+
+.axis__svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.axis__month {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  fill: var(--ink-soft);
+}
+
+.axis__tick {
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.axis__line {
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.axis__today {
+  stroke: var(--today);
+  stroke-width: 1.5;
+}
+
+.axis__legend {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.35rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.axis__key {
+  display: inline-block;
+  width: 10px;
+  height: 0;
+  margin-left: 0.5rem;
+  border-top-width: 2.5px;
+  border-top-style: solid;
+}
+
+.axis__legend .axis__key:first-child {
+  margin-left: 0;
+}
+
+.axis__key--past {
+  border-top-color: var(--ink-soft);
+}
+
+.axis__key--future {
+  border-top-color: var(--water);
+}
+
+.axis__key--approx {
+  border-top-style: dashed;
+  border-top-color: var(--water);
+}
+
+.axis__key--today {
+  width: 0;
+  height: 10px;
+  border-top: 0;
+  border-left: 1.5px solid var(--today);
+}
+
+/* --- list ----------------------------------------------------------------- */
+
+.rows {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  border-bottom: 1px solid var(--rule);
+}
+
+.row:hover {
+  background: var(--paper-raised);
+}
+
+.row--selected {
+  background: var(--paper-raised);
+  box-shadow: inset 3px 0 0 var(--water-deep);
+}
+
+.row__button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  width: 100%;
+  padding: 0.7rem 1.1rem 0.75rem;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.row__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.row__name {
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.005em;
+}
+
+.row__sec {
+  margin-left: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+  letter-spacing: 0;
+}
+
+.row__distance {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--water-deep);
+}
+
+.row__meta {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--ink-soft);
+}
+
+.row__flag {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.25rem;
+  color: var(--today);
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+/* --- the season strip: signature element ---------------------------------- */
+
+.strip {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.strip__axis {
+  stroke: var(--rule-strong);
+  stroke-width: 1;
+}
+
+.strip__tick {
+  stroke-width: 2;
+  stroke-linecap: butt;
+}
+
+.strip__tick--past {
+  stroke: var(--ink-soft);
+}
+
+.strip__tick--future {
+  stroke: var(--water);
+  stroke-width: 2.5;
+}
+
+/* Week-of trips have no committed day, so their tick is drawn unresolved. */
+.strip__tick--approx {
+  stroke-dasharray: 2 1.5;
+}
+
+.strip__today {
+  stroke: var(--today);
+  stroke-width: 1;
+  stroke-dasharray: 2 2;
+}
+
+/* --- timing line ---------------------------------------------------------- */
+
+.row__timing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.row__timing-item {
+  color: var(--ink-mid);
+}
+
+.row__timing-item--next {
+  color: var(--water-deep);
+}
+
+.row__timing-item--empty {
+  color: var(--ink-soft);
+}
+
+.row__timing-label {
+  margin-right: 0.35rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.row__ago {
+  margin-left: 0.35rem;
+  color: var(--ink-soft);
+}
+
+/* --- expanded detail ------------------------------------------------------ */
+
+.detail {
+  padding: 0 1.1rem 0.95rem;
+  border-top: 1px dashed var(--rule-strong);
+  margin-top: -0.1rem;
+  padding-top: 0.7rem;
+}
+
+.detail__limits {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  gap: 0.15rem 0.5rem;
+  margin: 0 0 0.6rem;
+  font-size: 0.72rem;
+}
+
+.detail__limits dt {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.detail__limits dd {
+  margin: 0;
+  color: var(--ink-mid);
+}
+
+.detail__regs {
+  margin: 0 0 0.6rem;
+  font-size: 0.7rem;
+  color: var(--ink-mid);
+}
+
+.detail__regs a {
+  color: var(--water);
+}
+
+.detail__events {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.7rem;
+}
+
+.detail__events caption {
+  margin-bottom: 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-align: left;
+}
+
+.detail__events th {
+  padding: 0.2rem 0.4rem 0.25rem 0;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  text-align: left;
+  border-bottom: 1px solid var(--rule-strong);
+}
+
+.detail__events td {
+  padding: 0.3rem 0.4rem 0.3rem 0;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-mid);
+}
+
+.detail__events tr.is-past td {
+  color: var(--ink-soft);
+}
+
+.detail__events tr.is-future .detail__date {
+  color: var(--water-deep);
+  font-weight: 600;
+}
+
+.detail__date {
+  display: block;
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
+
+.detail__time {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--ink-soft);
+}
+
+.detail__note {
+  display: block;
+  margin-top: 0.1rem;
+  font-size: 0.62rem;
+  color: var(--today);
+}
+
+.detail__totals {
+  margin: 0.6rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: var(--ink-soft);
+}
+
+/* --- states --------------------------------------------------------------- */
+
+.empty {
+  flex: 1;
+  padding: 2rem 1.1rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--ink-mid);
+}
+
+.empty code {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 0.05rem 0.25rem;
+  background: var(--paper-sunk);
+  border-radius: 2px;
+}
+
+.colophon {
+  padding: 0.7rem 1.1rem 0.8rem;
+  font-size: 0.66rem;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  border-top: 1px solid var(--rule-strong);
+  background: var(--paper-raised);
+}
+
+.colophon a {
+  color: var(--water);
+}
+
+/* --- leaflet overrides ---------------------------------------------------- */
+
+.leaflet-container {
+  font-family: var(--font-body);
+}
+
+.leaflet-tooltip {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--paper-raised);
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  box-shadow: 0 1px 4px rgb(22 35 42 / 0.18);
+}
+
+.leaflet-tooltip strong {
+  font-family: var(--font-display);
+  font-size: 0.82rem;
+  text-transform: uppercase;
+}
+
+.leaflet-control-attribution {
+  font-size: 0.6rem;
+}
+
+/* --- responsive ----------------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .app {
+    grid-template-columns: 1fr;
+    grid-template-rows: 45vh 1fr;
+  }
+
+  .pane--map {
+    order: -1;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+
+  .pane--list {
+    border-right: 0;
+    min-height: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* --- elevation ------------------------------------------------------------ */
+
+/*
+ * Altitude is the best free predictor of cold water here (~7F per 1000 ft), so
+ * the figure carries a temperature hint — but only the *cold* case is accented.
+ *
+ * Colouring warm reaches red meant 49 of the nearest 60 rows lit up, which is
+ * noise, and it collided with the rust used for the special-regs flag. High
+ * water is the exception worth spotting; the reading is spelled out in words in
+ * the expanded detail either way, so nothing depends on colour alone.
+ */
+.row__elev--cool {
+  color: var(--water);
+  font-weight: 500;
+}
+
+.detail__outlook {
+  margin: 0 0 0.6rem;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.7rem;
+  line-height: 1.45;
+  color: var(--ink-mid);
+  border-left: 2px solid var(--rule-strong);
+  background: var(--paper-sunk);
+  border-radius: 0 2px 2px 0;
+}
+
+.detail__outlook--cool {
+  border-left-color: var(--water);
+}
+
+.detail__outlook--warm {
+  border-left-color: var(--today);
+}
+
+.detail__outlook b {
+  color: var(--ink);
+}
+
+.detail__outlook-note {
+  display: block;
+  margin-top: 0.2rem;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+/* --- directions ----------------------------------------------------------- */
+
+/*
+ * The destination is an access point, not the reach. PFBC defines section limits
+ * by bridges and road crossings, which is where you actually park — a reach
+ * midpoint is often mid-channel with no road near it.
+ */
+.directions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem 0.55rem;
+  margin: 0 0 0.7rem;
+}
+
+.directions__go {
+  flex: none;
+  /* Sized for a thumb, not just a cursor — the list pane is the whole screen
+     on mobile, where this is the button most likely to be tapped. */
+  min-height: 2.4rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.75rem;
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--paper-raised);
+  text-decoration: none;
+  background: var(--water-deep);
+  border-radius: 2px;
+}
+
+.directions__go:hover {
+  background: var(--water);
+}
+
+.directions__go:focus-visible,
+.directions__alt:focus-visible {
+  outline: 2px solid var(--water);
+  outline-offset: 2px;
+}
+
+.directions__target {
+  flex: 1 1 6rem;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.directions__alt {
+  flex: none;
+  /* Secondary, but still a tap target on mobile. */
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: 0 0.15rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--water);
+}
+
+/* --- meeting points (map overlay) ----------------------------------------- */
+
+/*
+ * Where the hatchery truck is met, for the selected reach.
+ *
+ * On the map rather than in the list because it is only actionable on the day —
+ * useful if you are turning up to help stock, trivia otherwise. Sits top-right:
+ * Leaflet's zoom control owns the top-left and the attribution the bottom-right.
+ */
+.meets {
+  position: absolute;
+  top: 0.7rem;
+  right: 0.7rem;
+  z-index: 500;
+  width: min(20rem, calc(100% - 1.4rem));
+  max-height: min(24rem, calc(100% - 3.5rem));
+  overflow-y: auto;
+  padding: 0.65rem 0.75rem 0.7rem;
+  background: color-mix(in srgb, var(--paper-raised) 94%, transparent);
+  border: 1px solid var(--rule-strong);
+  border-radius: 2px;
+  box-shadow: 0 2px 10px rgb(22 35 42 / 0.16);
+  backdrop-filter: blur(3px);
+}
+
+.meets__title {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.meets__water {
+  display: block;
+  margin-top: 0.15rem;
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.meets__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meets__item + .meets__item {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+
+.meets__item--today {
+  margin-left: -0.75rem;
+  padding-left: 0.6rem;
+  border-left: 2px solid var(--today);
+}
+
+.meets__place {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.meets__dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.4rem;
+  margin: 0.2rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+}
+
+.meets__date--past {
+  color: var(--ink-soft);
+  text-decoration: line-through;
+}
+
+.meets__date--future {
+  color: var(--water-deep);
+  font-weight: 500;
+}
+
+.meets__date--today {
+  padding: 0 0.25rem;
+  color: var(--paper-raised);
+  background: var(--today);
+  border-radius: 2px;
+}
+
+.meets__find {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  margin-top: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--today);
+}
+
+@media (max-width: 860px) {
+  /* The map is only 45vh here, so keep the overlay from swallowing it. */
+  .meets {
+    max-height: calc(100% - 2.8rem);
+    width: min(17rem, calc(100% - 1.4rem));
+  }
+}

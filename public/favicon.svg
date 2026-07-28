@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" fill="#f0f2ee" />
+  <!-- A stocked reach: the stream, with tick marks for stocking dates. -->
+  <path
+    d="M3 24 C9 24 8 15 14 14 C20 13 19 7 28 7"
+    fill="none"
+    stroke="#1f6e7b"
+    stroke-width="3"
+    stroke-linecap="round"
+  />
+  <g stroke="#c0431f" stroke-width="2.5" stroke-linecap="round">
+    <path d="M7 27 V22" />
+    <path d="M15 18 V11" />
+    <path d="M24 12 V6" />
+  </g>
+</svg>

@@ -1,0 +1,35 @@
+{
+  "name": "pfbc-stocking-map",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test scripts/scrape.test.ts src/lib/data.test.ts src/lib/thermal.test.ts src/lib/elevation.test.ts src/lib/maps.test.ts",
+    "scrape": "tsx scripts/scrape.ts",
+    "calibrate": "tsx scripts/calibrate.ts",
+    "validate:gauges": "tsx scripts/validateGauges.ts",
+    "validate:live": "tsx scripts/validateLive.ts",
+    "analyze:coverage": "tsx scripts/analyzeCoverage.ts",
+    "analyze:elevation": "tsx scripts/analyzeElevation.ts"
+  },
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-leaflet": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.12",
+    "@types/node": "^26.1.2",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
+  }
+}
