@@ -10,8 +10,19 @@
  * the filter at load time, so you can narrow the view without re-scraping.
  */
 export const COUNTY_WHITELIST: string[] = [
-  // Empty = statewide, all 67 counties. Narrow this to a subset of PA_COUNTIES
-  // to shrink the view without re-scraping; growing it needs `npm run scrape`.
+  'Allegheny',
+  // Bordering Allegheny:
+  'Armstrong',
+  'Beaver',
+  'Butler',
+  'Washington',
+  'Westmoreland',
+  // Second ring, still a plausible drive from Pittsburgh:
+  'Fayette',
+  'Greene',
+  'Indiana',
+  'Lawrence',
+  'Somerset',
 ];
 
 /**
@@ -64,12 +75,45 @@ export const STOCKING_YEAR = 2026;
 export const FALLBACK_CENTER = { lat: 40.4406, lon: -79.9959 };
 
 /**
- * Human label for the current scope, derived from the whitelist so it cannot go
- * stale when the scope changes. The masthead said "Southwestern Pennsylvania"
- * for a while after the dataset went statewide.
+ * Optional human name for the whitelisted region, since "11 Pennsylvania
+ * counties" is accurate but says nothing. **Keep this truthful if you change
+ * COUNTY_WHITELIST.**
+ *
+ * It is deliberately ignored when the whitelist is empty, which designs out the
+ * mistake that actually happened: the masthead kept reading "Southwestern
+ * Pennsylvania" for a while after the dataset had gone statewide.
  */
+export const SCOPE_LABEL: string | null = 'Southwestern Pennsylvania';
+
+/** Human label for the current scope. */
 export function scopeLabel(): string {
   if (COUNTY_WHITELIST.length === 0) return 'Pennsylvania';
+  if (SCOPE_LABEL) return SCOPE_LABEL;
   if (COUNTY_WHITELIST.length === 1) return `${COUNTY_WHITELIST[0]} County`;
   return `${COUNTY_WHITELIST.length} Pennsylvania counties`;
+}
+
+/**
+ * Which county to record for a reach that PFBC labels with several.
+ *
+ * A reach can appear in the ArcGIS layer more than once — one row per regulation
+ * designation — and those rows do not always agree on the county, because some
+ * creeks cross a county line. Neshannock Creek Sec 3 is labelled both Lawrence
+ * and Mercer.
+ *
+ * A whitelisted county wins, because that is the one the reader cares about:
+ * dropping a Lawrence-accessible reach on the grounds that a duplicate row said
+ * Mercer would lose real water from the view.
+ */
+export function preferredCounty(counties: Array<string | null>): string | null {
+  const named = counties.map(canonicalCounty).filter((c): c is string => c !== null);
+  if (named.length === 0) return null;
+  if (COUNTY_WHITELIST.length === 0) return named[0];
+  return named.find((c) => isCountyAllowed(c)) ?? named[0];
+}
+
+/** True when any of a reach's county labels is in scope. */
+export function reachInScope(counties: Array<string | null>): boolean {
+  if (COUNTY_WHITELIST.length === 0) return true;
+  return counties.some((c) => isCountyAllowed(c));
 }

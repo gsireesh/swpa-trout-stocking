@@ -6,6 +6,9 @@ import {
   PA_COUNTIES,
   canonicalCounty,
   isCountyAllowed,
+  preferredCounty,
+  reachInScope,
+  SCOPE_LABEL,
   scopeLabel,
 } from '../config.ts';
 import type { LatLng, Section, StockingEvent } from '../types.ts';
@@ -322,16 +325,73 @@ test('distance falls back to the midpoint when a reach has no geometry', () => {
   assert.ok(Math.abs(distanceToSectionMiles(from, s) - haversineMiles(from, s.midpoint)) < 0.001);
 });
 
-test('the scope label follows the whitelist rather than being hard-coded', () => {
+test('an empty whitelist always reads as statewide, overriding SCOPE_LABEL', () => {
+  // This is the bug that actually happened: the masthead kept saying
+  // "Southwestern Pennsylvania" after the dataset had gone statewide. The
+  // override is ignored when the whitelist is empty so it cannot recur.
   const saved = [...COUNTY_WHITELIST];
-  const set = (...cs: string[]) => { COUNTY_WHITELIST.length = 0; COUNTY_WHITELIST.push(...cs); };
+  COUNTY_WHITELIST.length = 0;
   try {
-    set();
     assert.equal(scopeLabel(), 'Pennsylvania');
-    set('Allegheny');
-    assert.equal(scopeLabel(), 'Allegheny County');
-    set('Allegheny', 'Butler', 'Beaver');
-    assert.equal(scopeLabel(), '3 Pennsylvania counties');
+  } finally {
+    COUNTY_WHITELIST.length = 0;
+    COUNTY_WHITELIST.push(...saved);
+  }
+});
+
+test('a whitelisted scope uses SCOPE_LABEL when one is set', () => {
+  assert.ok(COUNTY_WHITELIST.length > 0, 'this project ships a whitelisted scope');
+  assert.equal(scopeLabel(), SCOPE_LABEL ?? `${COUNTY_WHITELIST.length} Pennsylvania counties`);
+});
+
+test('SCOPE_LABEL, if set, must not claim more than the whitelist covers', () => {
+  // A label naming the whole state alongside a partial whitelist would misdescribe
+  // the data, which is the one thing this label must never do.
+  if (SCOPE_LABEL && COUNTY_WHITELIST.length > 0) {
+    assert.notEqual(
+      SCOPE_LABEL.trim().toLowerCase(),
+      'pennsylvania',
+      'a partial whitelist must not be labelled as the whole state',
+    );
+  }
+});
+
+// --- reaches that PFBC labels with more than one county --------------------
+// Neshannock Creek Sec 3 is real: the ArcGIS layer carries it as both Lawrence
+// and Mercer, because the creek crosses that line. Deciding scope from only the
+// row that won on geometry silently dropped it from a Lawrence-county view.
+
+test('a reach is in scope when any of its county labels is', () => {
+  assert.ok(reachInScope(['Mercer', 'Lawrence']), 'Lawrence is whitelisted');
+  assert.ok(reachInScope(['Lawrence', 'Mercer']), 'order must not matter');
+  assert.ok(!reachInScope(['Mercer', 'Erie']), 'neither is whitelisted');
+  assert.ok(!reachInScope([null]));
+});
+
+test('the whitelisted county is the one recorded', () => {
+  assert.equal(preferredCounty(['Mercer', 'Lawrence']), 'Lawrence');
+  assert.equal(preferredCounty(['Lawrence', 'Mercer']), 'Lawrence');
+});
+
+test('an out-of-scope reach still records a real county', () => {
+  // Kept truthful rather than nulled, so unexpected data stays visible.
+  assert.equal(preferredCounty(['Mercer', 'Erie']), 'Mercer');
+  assert.equal(preferredCounty([null, 'Erie']), 'Erie');
+  assert.equal(preferredCounty([null]), null);
+  assert.equal(preferredCounty([]), null);
+});
+
+test('dirty county labels are canonicalised before the scope decision', () => {
+  assert.ok(reachInScope([' Somerset']));
+  assert.equal(preferredCounty(['MERCER', ' somerset']), 'Somerset');
+});
+
+test('with an empty whitelist every reach is in scope', () => {
+  const saved = [...COUNTY_WHITELIST];
+  COUNTY_WHITELIST.length = 0;
+  try {
+    assert.ok(reachInScope(['Erie']));
+    assert.equal(preferredCounty(['Erie', 'Mercer']), 'Erie', 'first label wins statewide');
   } finally {
     COUNTY_WHITELIST.length = 0;
     COUNTY_WHITELIST.push(...saved);

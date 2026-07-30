@@ -4,7 +4,11 @@ A two-pane SPA over the Pennsylvania Fish & Boat Commission's adult trout
 stocking schedule: a sortable list of stocked stream reaches on the left, and a
 map of the actual stream geometry on the right.
 
-**Statewide: 1,022 stocked reaches, 2,084 stocking trips, all 67 counties.**
+**Scope: south-western Pennsylvania** — Allegheny and the ten counties around it.
+The ETL can do all 67 (`COUNTY_WHITELIST = []`) and the scrape cache still holds
+statewide data, but the region is deliberate: it keeps the elevation temperature
+bands inside the area they were fitted on, and this is a personal tool rather than
+a general-purpose utility.
 
 - **Left pane** — one row per stocked reach, sortable by distance from your
   current location, by how recently it was stocked, or by what's stocking next.
@@ -86,7 +90,25 @@ pipeline is hostile to a pre-built bundle:
 A separate repo avoids all three. If you'd rather have the shorter URL, the
 minifier exclusion is the one change that is genuinely required.
 
-### Refreshing the deployed data
+#### Pending: shrink the committed dataset
+
+`public/data/stockings.json` still holds all 1,022 statewide reaches. The app
+displays only the 163 in scope (the whitelist is applied at load time as well as
+in the ETL), so it is **correct but larger than it needs to be** — 3,538 KiB where
+south-western PA alone is ~780 KiB.
+
+Regenerating needs one ArcGIS request, and PFBC's server was returning
+"Could not access any server machines" at the time of writing. When it is back:
+
+```bash
+npm run scrape -- --allow-shrink
+```
+
+`--allow-shrink` is required because the reach count drops by design. That run
+should also restore **Neshannock Creek Sec 3**, which the multi-county fix brings
+back into the Lawrence-county view (163 -> 164).
+
+## Refreshing the deployed data
 
 `public/data/stockings.json` **is** the backing store — there is no runtime API
 call. So updating the schedule is:
@@ -99,8 +121,11 @@ git push                      # deploy
 
 ## Scope: the county whitelist
 
-`src/config.ts` holds `COUNTY_WHITELIST`, which is **currently empty — statewide,
-all 67 counties**. `PA_COUNTIES` lists the canonical names to narrow it to.
+`src/config.ts` holds `COUNTY_WHITELIST`, currently the **11 south-western
+counties**. An empty array means statewide (all 67); `PA_COUNTIES` lists the
+canonical names. `SCOPE_LABEL` is the human name shown in the masthead, and is
+ignored when the whitelist is empty so it cannot claim a region the data does not
+cover — which it did, briefly, after the statewide backfill.
 
 The whitelist is applied in two places:
 
@@ -132,8 +157,13 @@ deliberately unhurried:
 | Source | Requests (statewide, cold) | Pacing |
 | --- | --- | --- |
 | PFBC schedule pages | 679 | sequential, 800 ms apart |
-| PFBC ArcGIS geometry | 1 | paginated |
+| PFBC ArcGIS geometry | 1, **cached** | always queried statewide, filtered locally |
 | USGS 3DEP elevation | ~3,000 points (deduped by coordinate) | sequential, 220 ms apart |
+
+The ArcGIS query is deliberately always statewide and cached: it is a single
+request either way, one cached response then serves any whitelist, and re-running
+the ETL after a code change stops touching PFBC at all. It used to be the one
+uncached source, so every run re-queried them.
 
 Elevation samples **three** points per reach rather than five: stream elevation
 falls monotonically downstream, so the two limits plus the midpoint already
@@ -157,6 +187,22 @@ Two sources, joined on `RFP_WaterID` + section number:
 Using the ArcGIS geometry means the map draws the real shape of each reach
 rather than a straight line between its endpoints.
 
+### The ETL refuses to write a bad dataset
+
+Learned the hard way. PFBC served an outage as **HTTP 200** with
+`{"status":"error","messages":[...]}` — not the `{"error":{...}}` shape ArcGIS
+documents — so it parsed as "zero sections" and quietly replaced a working
+1,022-reach file with an empty one. Three guards now:
+
+- Both error shapes are detected, and a cached response that turns out to be an
+  error is discarded so an outage can't poison later runs.
+- An empty first page from ArcGIS is treated as a failure, not a result.
+- Writing **zero reaches always fails**, and writing fewer than half of what is
+  already on disk *at the same scope* fails unless you pass `--allow-shrink`.
+  The zero check is unconditional on purpose: the run that caused this changed the
+  county whitelist at the same moment the service went down, so any "did the scope
+  change?" exemption would have waved it straight through.
+
 ### Source quirks the scraper handles
 
 These are all real, and each one silently corrupted the output before it was
@@ -176,6 +222,10 @@ handled — hence `npm test`.
   geometry. Those rows are merged: richest geometry wins, regulations are unioned.
 - **The parent grid ends with a blank footer row**, which must not consume a
   child-grid index or every reach's events would shift by one.
+- **Some reaches carry two different county labels**, because the creek crosses a
+  line — Neshannock Creek Sec 3 is both Lawrence and Mercer. Scope is decided from
+  *all* of a reach's labels and the whitelisted one is recorded, so a
+  Lawrence-accessible reach isn't dropped because a duplicate row said Mercer.
 
 ## Elevation
 

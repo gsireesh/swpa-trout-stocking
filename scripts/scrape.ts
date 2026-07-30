@@ -22,7 +22,14 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { COUNTY_WHITELIST, STOCKING_YEAR, canonicalCounty } from '../src/config.ts';
+import {
+  COUNTY_WHITELIST,
+  STOCKING_YEAR,
+  canonicalCounty,
+  preferredCounty,
+  reachInScope,
+} from '../src/config.ts';
+import { cachedFetch, discardCached } from './lib/fetchCache.ts';
 import { getElevationsFt, samplePoints } from './lib/elevation.ts';
 import { maxDeviationM, simplifyPaths } from './lib/simplify.ts';
 import type { Dataset, LatLng, Path, Section, StockingEvent, Species } from '../src/types.ts';
@@ -63,6 +70,8 @@ const SIMPLIFY_TOLERANCE_M = 3;
 
 const args = process.argv.slice(2);
 const REFRESH = args.includes('--refresh');
+/** Permits a run that shrinks the dataset, e.g. a deliberate scope reduction. */
+const ALLOW_SHRINK = args.includes('--allow-shrink');
 const LIMIT = (() => {
   const i = args.indexOf('--limit');
   return i >= 0 && args[i + 1] ? Number(args[i + 1]) : Infinity;
@@ -337,17 +346,22 @@ interface ArcRow {
 }
 
 /** Pages through the ArcGIS layer, honouring the county whitelist. */
+/**
+ * Every stocked section in the state, cached to disk.
+ *
+ * Always queried statewide and filtered locally, for three reasons: it is a
+ * single request either way (1,031 rows fits one page), one cached response then
+ * serves any county whitelist, and re-running the ETL after a code change stops
+ * hitting PFBC at all. Previously this was the one uncached source, so every run
+ * re-queried them.
+ */
 async function fetchSections(): Promise<ArcRow[]> {
-  const where =
-    COUNTY_WHITELIST.length === 0
-      ? '1=1'
-      : `County IN (${COUNTY_WHITELIST.map((c) => `'${c.replace(/'/g, "''")}'`).join(',')})`;
-
   const rows: ArcRow[] = [];
   const pageSize = 1000;
+
   for (let offset = 0; ; offset += pageSize) {
     const params = new URLSearchParams({
-      where,
+      where: '1=1',
       outFields: '*',
       returnGeometry: 'true',
       outSR: '4326',
@@ -355,17 +369,46 @@ async function fetchSections(): Promise<ArcRow[]> {
       resultOffset: String(offset),
       resultRecordCount: String(pageSize),
     });
-    const body = await fetchWithRetry(`${ARCGIS_LAYER}/query?${params}`);
+    const { body, cached } = await cachedFetch(
+      `arcgis-sections-${STOCKING_YEAR}-${offset}.json`,
+      `${ARCGIS_LAYER}/query?${params}`,
+      { refresh: REFRESH },
+    );
+
     const json = JSON.parse(body) as {
       features?: ArcRow[];
       exceededTransferLimit?: boolean;
       error?: { message?: string };
+      status?: string;
+      messages?: string[];
     };
-    if (json.error) throw new Error(`ArcGIS error: ${json.error.message ?? 'unknown'}`);
+
+    /*
+     * PFBC serves outages as HTTP 200 with `{status:"error", messages:[...]}` —
+     * not the `{error:{...}}` shape ArcGIS documents. Missing that once meant a
+     * server outage parsed as "zero sections" and quietly overwrote a good
+     * dataset with an empty one, so both shapes are checked and an empty first
+     * page is treated as a failure rather than a result.
+     */
+    if (json.error || json.status === 'error') {
+      await discardCached(`arcgis-sections-${STOCKING_YEAR}-${offset}.json`);
+      throw new Error(
+        `ArcGIS error: ${json.error?.message ?? json.messages?.join('; ') ?? 'unknown'}`,
+      );
+    }
+
     const batch = json.features ?? [];
+    if (offset === 0 && batch.length === 0) {
+      await discardCached(`arcgis-sections-${STOCKING_YEAR}-${offset}.json`);
+      throw new Error(
+        'ArcGIS returned no sections at all. The layer is empty or the service is ' +
+          'unavailable; refusing to continue rather than emit an empty dataset.',
+      );
+    }
+
     rows.push(...batch);
     if (batch.length < pageSize && !json.exceededTransferLimit) break;
-    await sleep(DELAY_MS);
+    if (!cached) await sleep(DELAY_MS);
   }
   return rows;
 }
@@ -457,6 +500,13 @@ function midpointOf(paths: Path[], attrs: Record<string, unknown>): LatLng | nul
   return null;
 }
 
+/** True when the whitelist differs from the one that produced the file on disk. */
+function countyChanged(previous: Dataset): boolean {
+  const before = [...(previous.counties ?? [])].sort().join('|');
+  const now = [...COUNTY_WHITELIST].sort().join('|');
+  return before !== now;
+}
+
 const eventKey = (e: StockingEvent) =>
   `${e.date}|${e.precision}|${e.time ?? ''}|${e.meetingPlace ?? ''}`;
 
@@ -471,7 +521,7 @@ async function main() {
 
   console.log('\n[1/4] Fetching stream section geometry from ArcGIS…');
   const arcRows = await fetchSections();
-  console.log(`  ${arcRows.length} section rows`);
+  console.log(`  ${arcRows.length} section rows statewide`);
 
   // PFBC's layer holds several rows per reach — one per regulation designation
   // covering it — with slightly different digitised geometry. Group by GIS key,
@@ -488,8 +538,17 @@ async function main() {
 
   const sections = new Map<string, Section>();
   let droppedNoLocation = 0;
+  let droppedOutOfScope = 0;
 
   for (const [id, rows] of grouped) {
+    // Scope is decided from every label a reach carries, not just whichever row
+    // wins on geometry: some creeks cross a county line and PFBC labels the
+    // duplicate rows differently.
+    const countyLabels = rows.map((r) => canonicalCounty(str(r.attributes.County)));
+    if (!reachInScope(countyLabels)) {
+      droppedOutOfScope++;
+      continue;
+    }
     const vertices = (r: ArcRow) => toPaths(r.geometry).reduce((n, p) => n + p.length, 0);
     const best = rows.reduce((a, b) => (vertices(b) > vertices(a) ? b : a));
     const a = best.attributes;
@@ -525,7 +584,7 @@ async function main() {
       waterId: num(a.RFP_WaterID)!,
       water: str(a.WtrName)!,
       secNum: num(a.SecNum)!,
-      county: canonicalCounty(str(a.County)),
+      county: preferredCounty(countyLabels),
       upper: limit(a.SecUpper_1, a.UL_Lat_GIS, a.UL_Long_GI),
       lower: limit(a.SecLower_1, a.LL_Lat_GIS, a.LL_Long_GI),
       lengthMiles: num(a.Length_MI_),
@@ -546,6 +605,7 @@ async function main() {
     });
   }
   console.log(`  ${sections.size} distinct reaches (from ${arcRows.length} rows)`);
+  if (droppedOutOfScope) console.log(`  ${droppedOutOfScope} reaches outside the whitelist`);
   if (droppedNoLocation) console.log(`  ${droppedNoLocation} dropped: no usable location`);
 
   const waterIds = [...new Set([...sections.values()].map((s) => s.waterId))]
@@ -659,6 +719,44 @@ async function main() {
   const all = keep;
   for (const s of all) s.events.sort((a, b) => a.date.localeCompare(b.date));
   all.sort((a, b) => a.water.localeCompare(b.water) || a.secNum - b.secNum);
+
+  /*
+   * Refuse to replace a good dataset with a collapsed one.
+   *
+   * A PFBC outage returned HTTP 200 with an error body, which parsed as "zero
+   * sections" and overwrote a working 1,022-reach file with an empty one. The
+   * error shape is now detected upstream, but this is the backstop: any run that
+   * loses most of what is already on disk is a bug or an outage, not a result.
+   * `--allow-shrink` is the escape hatch for a deliberate scope reduction.
+   */
+  // An empty dataset is never a legitimate result — the app would render nothing.
+  // Checked unconditionally, because the run that caused this changed the county
+  // whitelist at the same moment the service went down, so any "did the scope
+  // change?" exemption would have waved it straight through.
+  if (all.length === 0) {
+    throw new Error(
+      'refusing to write: 0 reaches. Either the whitelist matches nothing, or a ' +
+        'source failed. Check the county names against PA_COUNTIES.',
+    );
+  }
+
+  if (existsSync(OUT_FILE) && !ALLOW_SHRINK) {
+    let previous: Dataset | null = null;
+    try {
+      previous = JSON.parse(await readFile(OUT_FILE, 'utf8')) as Dataset;
+    } catch {
+      // An unreadable previous file is not a reason to block a good write.
+    }
+    const before = previous?.sections?.length ?? 0;
+    // A changed whitelist is expected to change the count, so only compare when
+    // the scope is the same.
+    if (previous && before > 0 && !countyChanged(previous) && all.length < before * 0.5) {
+      throw new Error(
+        `refusing to write: ${all.length} reaches would replace ${before} already on ` +
+          'disk at the same scope. Re-run with --allow-shrink if that is intended.',
+      );
+    }
+  }
 
   const dataset: Dataset = {
     generatedAt: new Date().toISOString(),

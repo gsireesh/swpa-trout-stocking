@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { COUNTY_WHITELIST, scopeLabel } from './config.ts';
+import { scopeLabel } from './config.ts';
 import { ALL_SPECIES, SPECIES_LABEL, type Dataset, type Species } from './types.ts';
 import {
   applyFilters,
@@ -41,6 +41,12 @@ export default function App() {
     loadDataset().then(setDataset, (err: Error) => setLoadError(err.message));
   }, []);
 
+  // Kept in step with the masthead, so the tab can't advertise a region the data
+  // doesn't cover the way the heading briefly did.
+  useEffect(() => {
+    document.title = `Trout Stocking · ${scopeLabel()}`;
+  }, []);
+
   const views = useMemo(
     () => (dataset ? buildViews(dataset.sections, geo.origin, today) : []),
     [dataset, geo.origin, today],
@@ -79,6 +85,16 @@ export default function App() {
     }));
 
   const upcomingCount = views.filter((v) => v.nextStocked).length;
+  /*
+   * Counted from the reaches actually on screen, not from the whitelist recorded
+   * at scrape time. The app can narrow scope without re-scraping, so a statewide
+   * file viewed through an 11-county whitelist reported "0 counties" when this
+   * read `dataset.counties`.
+   */
+  const countyCount = useMemo(
+    () => new Set(views.map((v) => v.section.county).filter(Boolean)).size,
+    [views],
+  );
   const selectedSection =
     visible.find((v) => v.section.id === selectedId)?.section ?? null;
 
@@ -94,9 +110,7 @@ export default function App() {
             {dataset ? (
               <>
                 <b>{dataset.stockingYear}</b> schedule · {views.length} reaches ·{' '}
-                {COUNTY_WHITELIST.length === 0
-                  ? 'all counties'
-                  : `${dataset.counties.length} counties`}
+                {countyCount === 67 ? 'all 67 counties' : `${countyCount} counties`}
               </>
             ) : (
               'Loading…'

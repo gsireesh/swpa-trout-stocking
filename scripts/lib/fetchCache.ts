@@ -4,7 +4,7 @@
  * Everything fetched is written to `scripts/.cache/`, so re-running an analysis
  * after a code change costs zero requests to anybody's server.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +66,17 @@ export async function cachedFetch(
   const body = await fetchWithRetry(url, { attempts: opts.attempts });
   await writeFile(file, body, 'utf8');
   return { body, cached: false };
+}
+
+/**
+ * Removes a cache entry.
+ *
+ * Used when a response parses as an error only after it has been written: a
+ * cached outage would otherwise poison every later run.
+ */
+export async function discardCached(name: string): Promise<void> {
+  const file = join(CACHE_DIR, name);
+  if (existsSync(file)) await rm(file, { force: true });
 }
 
 /** Minimal RFC4180-ish CSV parser: handles quoted fields and embedded newlines. */
