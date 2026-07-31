@@ -4,7 +4,8 @@ A two-pane SPA over the Pennsylvania Fish & Boat Commission's adult trout
 stocking schedule: a sortable list of stocked stream reaches on the left, and a
 map of the actual stream geometry on the right.
 
-**Scope: south-western Pennsylvania** — Allegheny and the ten counties around it.
+**Scope: south-western Pennsylvania** — Allegheny and the ten counties around it:
+164 stocked reaches, 342 stocking trips, 578 KiB of data (110 KiB gzipped).
 The ETL can do all 67 (`COUNTY_WHITELIST = []`) and the scrape cache still holds
 statewide data, but the region is deliberate: it keeps the elevation temperature
 bands inside the area they were fitted on, and this is a personal tool rather than
@@ -53,13 +54,23 @@ npm run dev        # http://localhost:5173
 
 ## Deploying
 
+**Live: <https://siree.sh/swpa-trout-stocking/>**
+
 Built for GitHub Pages as its own project repo. Because the personal site
 `gsireesh.github.io` has a custom domain (`siree.sh`), **project repos for that
-account are served under the same domain**, so this lands at:
+account are served under the same domain**, so this lands at
+`https://siree.sh/<repo-name>/` — confirmed in practice: the
+`gsireesh.github.io/<repo-name>/` URL 301s to the custom domain.
 
+Pages must be set to build from Actions rather than a branch, which is a one-time
+setting on the repo:
+
+```bash
+gh api -X POST repos/<owner>/<repo>/pages -f build_type=workflow
 ```
-https://siree.sh/<repo-name>/
-```
+
+Do **not** add a `CNAME` file here — the custom domain is inherited, and a CNAME
+in a project repo would try to claim the apex domain.
 
 No changes to the Jekyll site are needed. `.github/workflows/deploy.yml`
 typechecks, tests, builds and publishes on every push to `main`.
@@ -75,8 +86,8 @@ npm run preview                     # serve it
 
 ### Why not put the build inside the Jekyll repo?
 
-It would land at `siree.sh/trout/` and works in principle, but the al-folio
-pipeline is hostile to a pre-built bundle:
+It would land at something like `siree.sh/trout/` and works in principle, but the
+al-folio pipeline is hostile to a pre-built bundle:
 
 - **`jekyll-minifier` would re-minify it.** It runs uglify-js, which cannot parse
   ES2020 — and this bundle contains 30 `??` and one `?.`. The app path would have
@@ -90,25 +101,7 @@ pipeline is hostile to a pre-built bundle:
 A separate repo avoids all three. If you'd rather have the shorter URL, the
 minifier exclusion is the one change that is genuinely required.
 
-#### Pending: shrink the committed dataset
-
-`public/data/stockings.json` still holds all 1,022 statewide reaches. The app
-displays only the 163 in scope (the whitelist is applied at load time as well as
-in the ETL), so it is **correct but larger than it needs to be** — 3,538 KiB where
-south-western PA alone is ~780 KiB.
-
-Regenerating needs one ArcGIS request, and PFBC's server was returning
-"Could not access any server machines" at the time of writing. When it is back:
-
-```bash
-npm run scrape -- --allow-shrink
-```
-
-`--allow-shrink` is required because the reach count drops by design. That run
-should also restore **Neshannock Creek Sec 3**, which the multi-county fix brings
-back into the Lawrence-county view (163 -> 164).
-
-## Refreshing the deployed data
+### Refreshing the deployed data
 
 `public/data/stockings.json` **is** the backing store — there is no runtime API
 call. So updating the schedule is:
