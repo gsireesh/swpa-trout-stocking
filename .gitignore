@@ -6,3 +6,4 @@ dist/
 # Raw HTML pulled from PFBC. Regenerate with `npm run scrape`; the committed
 # artifact is public/data/stockings.json, not these.
 scripts/.cache/
+.idea/
